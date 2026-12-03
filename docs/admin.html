@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Control room · Palmy Xmas Karaoke</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="band"><div class="wrap">
+  <div style="display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:24px">
+    <div><h1 class="neon">Control room</h1><p class="tag" id="tag"></p><p class="sub" id="who"></p></div>
+    <div class="btns" style="margin:0"><a href="results.html" target="_blank"><button>Open big-screen results</button></a><button id="signOut" hidden>Sign out</button></div>
+  </div>
+
+  <section id="login" hidden class="box codeform">
+    <h3>Organiser sign in</h3>
+    <form id="loginForm">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
+      <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+      <div class="btns"><button class="go" type="submit">Sign in</button></div>
+    </form>
+  </section>
+
+  <section id="notAdmin" hidden class="note">
+    <b>You're signed in, but you're not an admin yet.</b><br>
+    In Supabase, open <b>SQL Editor</b> and run:<br><code id="adminSql"></code><br>Then reload this page.
+  </section>
+
+  <section id="panel" hidden>
+    <div class="cols">
+      <div class="box">
+        <h3>Show</h3>
+        <div class="status" id="status" style="margin-bottom:6px"><span class="dot"></span><span id="statusTxt"></span></div>
+        <label for="aTitle">Competition name</label><input id="aTitle" maxlength="60">
+        <label for="aRound">Category / round now voting</label><input id="aRound" maxlength="40" placeholder="Best Singer">
+        <label for="aShow">Results on the big screen and voters' phones</label>
+        <select id="aShow"><option value="1">Show live</option><option value="0">Hide until I reveal</option></select>
+        <div class="btns"><button id="saveCfg">Save</button><button class="go" id="toggleOpen">Open voting</button></div>
+        <div class="btns"><button class="danger" id="newRound">Start next category</button></div>
+        <p class="sub" style="font-size:14px">Each category (Best Singer, Best Duet…) gives every ticket a fresh 3 votes. Earlier categories' results are kept. Type the new name above first, then tap this.</p>
+      </div>
+
+      <div class="box">
+        <h3>Live count</h3>
+        <div class="stats" style="margin-bottom:16px">
+          <div><div class="big" id="total">0</div><div class="sub" style="margin:0">votes</div></div>
+          <div><div class="big" id="voters">0</div><div class="sub" style="margin:0">tickets voted</div></div>
+        </div>
+        <div class="rows" id="bars"></div>
+      </div>
+
+      <div class="box">
+        <h3>Contestants</h3>
+        <form id="addForm">
+          <div style="display:grid;grid-template-columns:90px minmax(0,1fr);gap:0 10px">
+            <div><label for="cNum">No.</label><input id="cNum" inputmode="numeric" required></div>
+            <div><label for="cName">Singer or duet</label><input id="cName" maxlength="50" required></div>
+          </div>
+          <label for="cSong">Song</label><input id="cSong" maxlength="70">
+          <div class="btns"><button class="go" type="submit">Add contestant</button></div>
+        </form>
+        <div class="list" id="cList" style="margin-top:16px"></div>
+      </div>
+
+      <div class="box">
+        <h3>1. Upload the ticket list</h3>
+        <p class="sub" style="margin:0 0 4px;font-size:14px">Export the attendee list from your ticket platform as CSV (or save it from Excel as CSV) and choose it here. Upload again later to add new sales; tickets already added are skipped.</p>
+        <label for="csv">Ticket list file (.csv)</label>
+        <input id="csv" type="file" accept=".csv,text/csv,.txt">
+        <div id="mapWrap" hidden>
+          <label for="colCode">Which column is the ticket number?</label><select id="colCode"></select>
+          <label for="colEmail">Also check buyer email? (only if numbers are easy to guess)</label><select id="colEmail"></select>
+          <div id="preview" class="sub" style="font-size:14px"></div>
+          <div id="guessWarn" class="warn" hidden><b>These ticket numbers look easy to guess</b> (short or in sequence), so someone could vote with another person's number. Picking the email column above stops that. Voters then type their email too.</div>
+          <div class="btns"><button class="go" id="importBtn">Upload tickets</button></div>
+        </div>
+      </div>
+
+      <div class="box">
+        <h3>2. Door tickets (cash sales)</h3>
+        <p class="sub" style="margin:0 0 4px;font-size:14px">For people who pay at the door. Each printed slip has its own code and a QR that opens voting.</p>
+        <form id="codesForm">
+          <div style="display:grid;grid-template-columns:120px minmax(0,1fr);gap:0 10px">
+            <div><label for="nCodes">How many</label><input id="nCodes" type="number" min="1" max="3000" value="42" required></div>
+            <div><label for="bLabel">Label</label><input id="bLabel" maxlength="40" placeholder="Door sales"></div>
+          </div>
+          <div class="btns"><button class="go" type="submit" id="codesBtn">Make door codes</button></div>
+        </form>
+      </div>
+
+      <div class="box">
+        <h3>Tickets loaded</h3>
+        <div class="list" id="bList"></div>
+      </div>
+    </div>
+  </section>
+</div></main>
+
+<script type="module">
+import { sb, rpc, poll, barsHTML, sumCounts, byNum, esc, toast, errMsg, TAGLINE, parseCSV, hashEmail, looksGuessable } from "./app.js";
+document.getElementById("tag").textContent = TAGLINE;
+const $ = (s) => document.querySelector(s);
+let cfg = null, contestants = [], res = null, started = false, refresh = () => {};
+
+$("#loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
+  if (error) toast("Sign-in failed. Check the email and password.");
+});
+$("#signOut").addEventListener("click", () => sb.auth.signOut());
+
+sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => onUser(session?.user || null), 0); });
+
+async function onUser(u) {
+  $("#login").hidden = !!u; $("#signOut").hidden = !u;
+  $("#who").textContent = u ? "Signed in as " + u.email : "";
+  $("#notAdmin").hidden = true; $("#panel").hidden = true;
+  if (!u) return;
+  const { data } = await sb.from("admins").select("user_id").eq("user_id", u.id).maybeSingle();
+  if (!data) { $("#adminSql").textContent = `insert into public.admins (user_id) values ('${u.id}');`; $("#notAdmin").hidden = false; return; }
+  $("#panel").hidden = false;
+  if (!started) start();
+}
+
+function render() {
+  if (!cfg) return;
+  if (!document.activeElement?.matches("#aTitle,#aRound,#aShow")) {
+    $("#aTitle").value = cfg.title || ""; $("#aRound").value = cfg.round || ""; $("#aShow").value = cfg.show_results ? "1" : "0";
+  }
+  $("#status").classList.toggle("open", !!cfg.open);
+  $("#statusTxt").textContent = (cfg.open ? "Voting open" : "Voting closed") + " · " + (cfg.round || "");
+  $("#toggleOpen").textContent = cfg.open ? "Close voting" : "Open voting";
+  $("#toggleOpen").className = cfg.open ? "danger" : "go";
+  $("#total").textContent = sumCounts(contestants, res?.counts); $("#voters").textContent = res?.voters ?? 0;
+  $("#bars").innerHTML = barsHTML(contestants, res?.counts);
+  const list = byNum(contestants);
+  $("#cList").innerHTML = list.length ? list.map((p) => `<div class="li"><span><b>${esc(p.num)}</b> · ${esc(p.name)}</span><button class="danger" data-del="${esc(p.id)}">Remove</button></div>`).join("") : `<div class="song">No contestants yet.</div>`;
+  if (!$("#cNum").value) $("#cNum").value = Math.max(0, ...contestants.map((p) => +p.num || 0)) + 1;
+}
+
+async function saveCfg(patch) {
+  const { error } = await sb.from("config").update(patch).eq("id", 1);
+  if (error) toast(errMsg(error)); else { Object.assign(cfg, patch); render(); refresh(); }
+  return !error;
+}
+$("#saveCfg").addEventListener("click", async () => {
+  if (await saveCfg({ title: $("#aTitle").value.trim() || "Palmy Xmas Karaoke Night", round: $("#aRound").value.trim() || "Best Singer", show_results: $("#aShow").value === "1" })) toast("Saved");
+});
+$("#toggleOpen").addEventListener("click", () => saveCfg({ open: !cfg.open }));
+
+let armed = 0;
+$("#newRound").addEventListener("click", async (e) => {
+  if (Date.now() - armed > 4000) { armed = Date.now(); e.target.textContent = "Tap again to confirm"; setTimeout(() => (e.target.textContent = "Start next category"), 4000); return; }
+  armed = 0; e.target.textContent = "Start next category";
+  const typed = $("#aRound").value.trim();
+  const m = String(cfg.round || "").match(/(\d+)\s*$/);
+  const name = typed && typed !== cfg.round ? typed : m ? cfg.round.replace(/(\d+)\s*$/, String(+m[1] + 1)) : "Next category";
+  if (await saveCfg({ round_id: "r" + Date.now().toString(36), round: name, open: false })) toast(`${name} is ready. Open voting when the singers finish.`);
+});
+
+$("#addForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const p = { num: parseInt($("#cNum").value) || 0, name: $("#cName").value.trim(), song: $("#cSong").value.trim() };
+  if (!p.name) return;
+  const { error } = await sb.from("contestants").insert(p);
+  if (error) return toast(errMsg(error));
+  e.target.reset(); $("#cNum").value = ""; toast(p.name + " added"); refresh();
+});
+$("#cList").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirm"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Remove"; }, 3000); return; }
+  const { error } = await sb.from("contestants").delete().eq("id", b.dataset.del);
+  if (error) toast(errMsg(error)); else refresh();
+});
+
+async function loadBatches() {
+  const { data, error } = await sb.from("batches").select("id,label,count,kind,created_at").order("created_at", { ascending: false });
+  if (error) return;
+  $("#bList").innerHTML = data.length ? data.map((b) => `<div class="li"><span><b>${esc(b.label)}</b> · ${b.count} codes</span>${b.kind === "imported" ? `<span class="song">from ticket list</span>` : `<a href="tickets.html?b=${encodeURIComponent(b.id)}" target="_blank"><button>Print</button></a>`}</div>`).join("")
+    : `<div class="song">No tickets loaded yet. Upload the ticket list first.</div>`;
+}
+$("#codesForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#codesBtn"); btn.disabled = true; btn.textContent = "Making codes…";
+  try { const r = await rpc("make_codes", { p_count: +$("#nCodes").value, p_label: $("#bLabel").value }); toast(`${r.count} door codes made. Tap Print in "Tickets loaded".`); loadBatches(); }
+  catch (err) { toast(errMsg(err)); }
+  finally { btn.disabled = false; btn.textContent = "Make door codes"; }
+});
+
+// ---------- Ticket list upload ----------
+let table = null;
+const guess = (head, words) => head.findIndex((h) => words.some((w) => h.toLowerCase().includes(w)));
+$("#csv").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  table = parseCSV(await f.text());
+  if (table.length < 2) { toast("That file looks empty."); $("#mapWrap").hidden = true; return; }
+  const head = table[0].map((h, i) => h.trim() || `Column ${i + 1}`);
+  const opts = head.map((h, i) => `<option value="${i}">${esc(h)} — e.g. ${esc((table[1][i] || "").slice(0, 24))}</option>`).join("");
+  $("#colCode").innerHTML = opts;
+  $("#colEmail").innerHTML = `<option value="">No, ticket number only</option>` + opts;
+  let c = guess(head, ["ticket number", "ticket no", "ticket id", "barcode", "ticket #", "ticket"]);
+  if (c < 0) c = guess(head, ["order number", "order no", "order id", "order", "reference", "id"]);
+  $("#colCode").value = String(Math.max(0, c));
+  $("#colEmail").value = "";
+  $("#mapWrap").hidden = false; checkCols();
+});
+function picked() {
+  const ci = +$("#colCode").value, ei = $("#colEmail").value === "" ? -1 : +$("#colEmail").value;
+  const rows = table.slice(1).map((r) => ({ code: (r[ci] || "").trim(), email: ei >= 0 ? (r[ei] || "").trim() : "" })).filter((r) => r.code);
+  return { rows, ei };
+}
+function checkCols() {
+  if (!table) return;
+  const { rows, ei } = picked();
+  const uniq = new Set(rows.map((r) => r.code.toUpperCase().replace(/[^A-Z0-9]/g, ""))).size;
+  $("#preview").textContent = `${rows.length} tickets found` + (uniq < rows.length ? ` (${rows.length - uniq} repeated — if this is an order number shared by several tickets, pick the ticket number column instead)` : "") + ".";
+  $("#guessWarn").hidden = ei >= 0 || !looksGuessable(rows.map((r) => r.code));
+}
+$("#colCode").addEventListener("change", checkCols);
+$("#colEmail").addEventListener("change", checkCols);
+$("#importBtn").addEventListener("click", async () => {
+  const btn = $("#importBtn"); const { rows, ei } = picked();
+  if (!rows.length) return toast("No ticket numbers in that column.");
+  if (ei >= 0 && rows.some((r) => !r.email)) return toast("Some tickets have no email. Pick a different email column, or choose ticket number only.");
+  btn.disabled = true; btn.textContent = "Uploading…";
+  try {
+    // Emails are scrambled here; only the scrambled version is uploaded
+    const payload = await Promise.all(rows.map(async (r) => ({ code: r.code, hash: ei >= 0 ? await hashEmail(r.email) : null })));
+    let added = 0, skipped = 0;
+    for (let i = 0; i < payload.length; i += 2000) {
+      const r = await rpc("import_codes", { p_rows: payload.slice(i, i + 2000), p_label: ($("#csv").files[0]?.name || "Ticket list").replace(/\.[^.]+$/, "") });
+      added += r.added; skipped += r.skipped;
+    }
+    toast(`${added} tickets added` + (skipped ? `, ${skipped} skipped (already added or blank)` : ""));
+    $("#csv").value = ""; $("#mapWrap").hidden = true; table = null; loadBatches();
+  } catch (err) { toast(errMsg(err)); }
+  finally { btn.disabled = false; btn.textContent = "Upload tickets"; }
+});
+
+function start() {
+  started = true;
+  loadBatches();
+  refresh = poll(async () => {
+    const s = await rpc("get_state"); cfg = s.config; contestants = s.contestants || [];
+    res = await rpc("get_results");
+    render();
+  }, 3000);
+}
+</script>
+</body>
+</html>

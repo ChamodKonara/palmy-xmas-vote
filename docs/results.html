@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live results · Palmy Xmas Karaoke</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+/* Big-screen layout for the projector */
+.screen{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-items:start}
+.qr{background:#fff;color:#1b1166;box-shadow:0 0 30px #ff3d8b55;border-radius:20px;padding:18px;text-align:center;font-weight:700}
+.qr svg{width:100%;height:auto;display:block}
+.screen .row .who{font-size:clamp(18px,2.2vw,28px)}
+.screen .row .n{font-size:clamp(26px,3vw,40px)}
+.screen .track{height:22px}
+@media(max-width:800px){.screen{grid-template-columns:1fr}.qr{max-width:280px}}
+</style>
+</head>
+<body>
+<main class="band"><div class="wrap">
+  <div style="display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between;margin-bottom:28px">
+    <div><h1 id="title" class="neon">Palmy Xmas Karaoke Night</h1><p class="tag" id="tag"></p><p class="sub round" id="roundLbl"></p></div>
+    <div class="stats">
+      <div><div class="big" id="total">0</div><div class="sub" style="margin:0">votes</div></div>
+      <div><div class="big" id="voters">0</div><div class="sub" style="margin:0">tickets voted</div></div>
+      <div class="status" id="status" style="align-self:center"><span class="dot"></span><span id="statusTxt">…</span></div>
+    </div>
+  </div>
+  <div class="screen">
+    <div class="rows" id="bars"></div>
+    <div class="qr"><div id="qr"></div><div>Scan to vote with your ticket number</div><div id="url" style="overflow-wrap:anywhere"></div></div>
+  </div>
+</div></main>
+<script type="module">
+import { rpc, poll, barsHTML, sumCounts, SITE, TAGLINE } from "./app.js";
+document.getElementById("tag").textContent = TAGLINE;
+const $ = (s) => document.querySelector(s);
+let cfg = null, contestants = [], res = null, n = 0;
+
+$("#url").textContent = SITE.replace(/^https?:\/\//, "");
+try { const q = qrcode(0, "M"); q.addData(SITE); q.make(); $("#qr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch {}
+
+function render() {
+  const shown = res?.shown;
+  $("#title").textContent = cfg?.title || "Palmy Xmas Karaoke Night";
+  $("#roundLbl").textContent = cfg?.round || "";
+  $("#status").classList.toggle("open", !!cfg?.open);
+  $("#statusTxt").textContent = cfg?.open ? "Voting open" : "Voting closed";
+  $("#total").textContent = shown ? sumCounts(contestants, res.counts) : "—";
+  $("#voters").textContent = res?.voters ?? 0;
+  $("#bars").innerHTML = shown ? barsHTML(contestants, res.counts) : `<div class="empty" style="font-size:22px">Results will be revealed soon…</div>`;
+}
+// Totals every 3 s; singers and settings every 5th time
+poll(async () => {
+  if (n++ % 5 === 0 || !cfg) { const s = await rpc("get_state"); cfg = s.config; contestants = s.contestants || []; }
+  res = await rpc("get_results");
+  if (cfg && res.round_id !== cfg.round_id) { const s = await rpc("get_state"); cfg = s.config; contestants = s.contestants || []; }
+  render();
+}, 3000);
+</script>
+</body>
+</html>

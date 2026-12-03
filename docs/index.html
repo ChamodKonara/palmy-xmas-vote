@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vote · Palmy Xmas Karaoke</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="stage band">
+  <svg class="bg" viewBox="0 0 1200 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="glow" cx=".5" cy="1" r=".9"><stop offset="0" stop-color="#3b2bb8" stop-opacity=".9"/><stop offset="1" stop-color="#3b2bb8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="ray" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#5fd4ff" stop-opacity=".35"/><stop offset="1" stop-color="#5fd4ff" stop-opacity="0"/></linearGradient>
+      <radialGradient id="bulb" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity=".6"/></radialGradient>
+      <g id="star"><path d="M0-14 4-4 14-4 6 3 9 14 0 7-9 14-6 3-14-4-4-4Z" fill="#ffd23f"/></g>
+    </defs>
+    <rect width="1200" height="300" fill="url(#glow)"/>
+    <polygon points="600,300 420,0 470,0" fill="url(#ray)"/><polygon points="600,300 730,0 780,0" fill="url(#ray)"/>
+    <polygon points="600,300 180,0 250,0" fill="url(#ray)" opacity=".6"/><polygon points="600,300 950,0 1020,0" fill="url(#ray)" opacity=".6"/>
+    <path id="wire" d="M-10 18Q150 70 300 24T600 24T900 24T1210 18" fill="none" stroke="#16330f" stroke-width="3"/>
+    <g class="bulbs"></g>
+    <g transform="translate(60 95)"><line y1="-70" y2="-24" stroke="#ffd23f" stroke-width="2"/><circle r="26" fill="#d81b3c"/><circle r="26" fill="url(#bulb)" color="#e8304f" opacity=".6"/><rect x="-7" y="-31" width="14" height="8" rx="2" fill="#ffd23f"/></g>
+    <g transform="translate(1140 120)"><line y1="-100" y2="-26" stroke="#ffd23f" stroke-width="2"/><circle r="28" fill="#1f9d4c"/><circle r="28" fill="url(#bulb)" color="#36d46e" opacity=".6"/><rect x="-7" y="-33" width="14" height="8" rx="2" fill="#ffd23f"/></g>
+    <use href="#star" x="150" y="170"/><use href="#star" x="1060" y="210" transform="scale(1)"/><use href="#star" x="990" y="80" opacity=".7"/>
+  </svg>
+  <div class="wrap">
+    <div><h1 id="title" class="neon">Palmy Xmas Karaoke Night</h1><p class="tag" id="tag"></p><p class="sub round" id="roundLbl">Loading…</p></div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusTxt">Connecting…</span></div>
+  </div>
+</header>
+
+<main class="band"><div class="wrap">
+  <!-- Step 1: ticket code (skipped automatically when the ticket QR is scanned) -->
+  <section id="askCode" hidden>
+    <h2>Vote for your favourite singers</h2>
+    <p class="sub">Enter the ticket number from your e-ticket or confirmation email. Got a ticket at the door? Use the code printed on it.</p>
+    <form id="codeForm" class="codeform">
+      <label for="codeIn">Ticket number</label>
+      <input id="codeIn" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="44" required>
+      <div id="emailWrap" hidden>
+        <label for="emailIn">Email you bought the ticket with</label>
+        <input id="emailIn" type="email" autocomplete="email" inputmode="email">
+      </div>
+      <div class="btns"><button class="go" type="submit" id="codeBtn">Start voting</button></div>
+    </form>
+  </section>
+
+  <!-- Step 2: voting -->
+  <section id="voting" hidden>
+    <div class="votebar">
+      <p class="sub" style="margin:0">You have <b>3 votes</b>. Give all 3 to one singer or spread them out, then tap <b>Submit</b>. You can change them until voting closes.</p>
+      <div class="left" id="leftWrap"><span class="pips" id="pips"></span><span><b id="left">3</b> left</span></div>
+    </div>
+    <div class="grid" id="cards"></div>
+    <p class="sub" style="margin-top:28px">Ticket <b id="myCode"></b> · <a href="#" id="switchCode">Use a different ticket</a> <span id="resLink" hidden>· <a href="results.html">See live results</a></span></p>
+  </section>
+</div></main>
+
+<div class="submitbar" id="submitBar" hidden><div class="wrap">
+  <span id="saveState" class="sub" style="margin:0"></span>
+  <button class="go" id="submitBtn">Submit my votes</button>
+</div></div>
+
+<script type="module">
+import { rpc, poll, esc, initials, colours, byNum, toast, errMsg, MAX_VOTES, TAGLINE, lights } from "./app.js";
+lights(); document.getElementById("tag").textContent = TAGLINE;
+const $ = (s) => document.querySelector(s);
+const KEY = "palmyxmas.ticket", EKEY = "palmyxmas.email";
+let email = null;
+let cfg = null, contestants = [], code = null, saved = {}, draft = {}, loaded = false, sending = false, lastRound;
+const used = (p) => Object.values(p).reduce((a, b) => a + b, 0);
+const same = (a, b) => { for (const x of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[x] || 0) !== (b[x] || 0)) return false; return true; };
+const mk = (k) => ({ get() { try { return localStorage.getItem(k); } catch { return null; } }, set(v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } });
+const store = mk(KEY), estore = mk(EKEY);
+
+// Code from the ticket QR (?c=XXXX). Remove it from the address bar so it isn't shared by accident.
+const fromUrl = new URLSearchParams(location.search).get("c");
+if (fromUrl) { store.set(fromUrl.toUpperCase().replace(/[^A-Z0-9]/g, "")); history.replaceState(null, "", location.pathname); }
+
+async function useCode(c, e) {
+  c = String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  e = (e ?? "").trim() || null;
+  if (c.length < 3) { toast("Check your ticket number and try again."); return; }
+  $("#codeBtn").disabled = true;
+  try {
+    const r = await rpc("my_votes", { p_code: c, p_email: e });
+    code = c; email = e; store.set(c); estore.set(e); saved = r.picks || {}; draft = { ...saved }; loaded = true;
+  } catch (err) {
+    code = null; loaded = false;
+    if (/EMAIL_NEEDED/.test(err.message)) {
+      // This ticket was uploaded with buyer emails: ask for it
+      $("#codeIn").value = c; $("#emailWrap").hidden = false; $("#emailIn").required = true; $("#emailIn").focus();
+      toast("Please also enter the email you bought the ticket with.");
+    } else { store.set(null); estore.set(null); toast(errMsg(err)); }
+  } finally { $("#codeBtn").disabled = false; render(); }
+}
+
+function render() {
+  if (cfg) {
+    $("#title").textContent = cfg.title || "Palmy Xmas Karaoke Night";
+    document.title = "Vote · " + (cfg.title || "Palmy Xmas Karaoke");
+    $("#roundLbl").textContent = cfg.round || "";
+    $("#status").classList.toggle("open", !!cfg.open);
+    $("#statusTxt").textContent = cfg.open ? "Voting open" : "Voting closed";
+    $("#resLink").hidden = !cfg.show_results;
+  }
+  $("#askCode").hidden = !!code;
+  $("#voting").hidden = !code;
+  $("#submitBar").hidden = !code || !cfg?.open;
+  if (!code) return;
+  $("#myCode").textContent = code;
+  const open = !!cfg?.open, left = MAX_VOTES - used(draft);
+  $("#left").textContent = left;
+  $("#pips").innerHTML = Array.from({ length: MAX_VOTES }, (_, i) => `<span class="pip${i < left ? " on" : ""}"></span>`).join("");
+  $("#leftWrap").classList.toggle("none", left === 0);
+  const list = byNum(contestants);
+  $("#cards").innerHTML = list.length ? list.map((p, i) => {
+    const [c1, c2] = colours(p, i), n = draft[p.id] || 0;
+    return `<article class="card${n ? " mine" : ""}"><div class="ph" style="--c1:${c1};--c2:${c2}"><span>${esc(initials(p.name))}</span><div class="num">${esc(p.num)}</div>${n ? `<div class="given">${n} vote${n > 1 ? "s" : ""}</div>` : ""}</div>
+      <div class="body"><div class="name">${esc(p.name)}</div><div class="song">${esc(p.song)}</div>
+      ${open ? `<div class="step"><button data-id="${esc(p.id)}" data-d="-1" aria-label="Take a vote back from ${esc(p.name)}" ${n ? "" : "disabled"}>−</button><output>${n}</output><button class="go" data-id="${esc(p.id)}" data-d="1" aria-label="Give a vote to ${esc(p.name)}" ${left ? "" : "disabled"}>+ Vote</button></div>`
+        : `<button disabled style="margin-top:auto">${(saved[p.id] || 0) ? `You gave ${saved[p.id]}` : "Voting closed"}</button>`}
+      </div></article>`;
+  }).join("") : `<div class="empty">The singers will appear here soon.</div>`;
+  const dirty = !same(draft, saved);
+  $("#submitBtn").disabled = !dirty || sending || !loaded;
+  $("#submitBtn").textContent = sending ? "Saving…" : dirty ? `Submit ${used(draft)} vote${used(draft) === 1 ? "" : "s"}` : "Votes saved ✓";
+  $("#saveState").textContent = dirty ? "Not submitted yet" : used(saved) ? `Your ${used(saved)} vote${used(saved) > 1 ? "s are" : " is"} counted` : "Pick your singers";
+}
+
+$("#cards").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-id]"); if (!b || b.disabled) return;
+  const id = b.dataset.id, d = +b.dataset.d;
+  if (d > 0 && used(draft) >= MAX_VOTES) return toast("All 3 votes used. Take one back to move it.");
+  draft[id] = Math.max(0, (draft[id] || 0) + d); if (!draft[id]) delete draft[id];
+  render();
+});
+
+$("#submitBtn").addEventListener("click", async () => {
+  if (sending) return;
+  sending = true; render();
+  try {
+    const r = await rpc("cast_votes", { p_code: code, p_picks: draft, p_email: email });
+    saved = r.picks || {}; draft = { ...saved };
+    toast(used(saved) ? "Thank you! Your votes are in." : "Your votes were cleared.");
+  } catch (e) { toast(errMsg(e)); refresh(); }
+  finally { sending = false; render(); }
+});
+
+$("#codeForm").addEventListener("submit", (e) => { e.preventDefault(); useCode($("#codeIn").value, $("#emailIn").value); });
+$("#switchCode").addEventListener("click", (e) => { e.preventDefault(); store.set(null); estore.set(null); code = null; email = null; saved = {}; draft = {}; $("#codeIn").value = ""; $("#emailIn").value = ""; $("#emailWrap").hidden = true; $("#emailIn").required = false; render(); });
+
+// Check settings + singers every 8 seconds (open/closed, new rounds, new contestants)
+const refresh = poll(async () => {
+  const s = await rpc("get_state");
+  cfg = s.config; contestants = s.contestants || [];
+  for (const id of Object.keys(draft)) if (!contestants.some((p) => p.id === id)) delete draft[id];
+  if (lastRound !== undefined && cfg.round_id !== lastRound && code) useCode(code, email);  // new round: fresh votes
+  lastRound = cfg.round_id;
+  render();
+}, 8000);
+
+const start = store.get();
+if (start) useCode(start, estore.get()); else render();
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Door tickets · Palmy Xmas Karaoke</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Sans:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+/* Printable A4 sheet: 3 x 7 tickets per page, cut along the dashed lines */
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 "DM Sans",system-ui,sans-serif;background:#eee;color:#2a0b0f}
+.bar{padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:#14070a;color:#fff1d6}
+.bar button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;min-height:44px;background:#2de1c2;color:#062a24;cursor:pointer}
+.sheet{width:210mm;margin:16px auto;background:#fff;padding:8mm;display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+.t{border:1px dashed #bbb;height:39mm;padding:3mm;display:grid;grid-template-columns:28mm 1fr;gap:3mm;align-items:center;break-inside:avoid}
+.t svg{width:28mm;height:28mm;display:block}
+.t h4{margin:0;font:400 15px/1.05 Anton,Impact,sans-serif;color:#d81b5c}
+.t .c{font:700 16px ui-monospace,Menlo,monospace;letter-spacing:.08em;margin:4px 0}
+.t small{display:block;color:#555;font-size:9.5px;line-height:1.3}
+@media print{body{background:#fff}.bar{display:none}.sheet{margin:0;width:auto;padding:0}@page{size:A4;margin:8mm}}
+</style>
+</head>
+<body>
+<div class="bar"><span id="info">Loading codes…</span><button id="print">Print</button></div>
+<div class="sheet" id="sheet"></div>
+<script type="module">
+import { sb, rpc, SITE } from "./app.js";
+const $ = (s) => document.querySelector(s);
+const b = new URLSearchParams(location.search).get("b");
+$("#print").addEventListener("click", () => window.print());
+
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $("#info").textContent = "Sign in on the Control room page first."; return; }
+  // Supabase returns up to 1000 rows per request, so fetch in pages
+  const codes = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from("codes").select("code").eq("batch_id", b).order("code").range(from, from + 999);
+    if (error) { $("#info").textContent = "Couldn't load codes. Are you signed in as an admin?"; return; }
+    codes.push(...data.map((r) => r.code));
+    if (data.length < 1000) break;
+  }
+  const title = ((await rpc("get_state")).config?.title || "Palmy Xmas Karaoke").replace(/[<>&]/g, "");
+  const host = SITE.replace(/^https?:\/\//, "");
+  $("#sheet").innerHTML = codes.map((c) => {
+    const q = qrcode(0, "M"); q.addData(SITE + "?c=" + c); q.make();
+    return `<div class="t">${q.createSvgTag({ cellSize: 3, margin: 0, scalable: true })}<div><h4>${title} · Vote</h4><div class="c">${c.slice(0, 4)}-${c.slice(4)}</div><small>Scan to vote, or go to ${host} and enter this code. 3 votes per category. Keep it private.</small></div></div>`;
+  }).join("");
+  $("#info").textContent = `${codes.length} tickets ready. Print on A4 at 100% scale and cut along the dashed lines.`;
+})();
+</script>
+</body>
+</html>
